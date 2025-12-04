@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Flappy Bird — Single File</title>
+
+<style>
+  :root{
+    --ui-bg: rgba(0,0,0,0.45);
+    --btn-bg: #ffd54f;
+    --btn-bg-hover: #ffe082;
+  }
+  html,body{
+    height:100%;
+    margin:0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    background: linear-gradient(#88d7e6,#bfeefb 60%, #c9f0ff);
+  }
+  .wrap{
+    height:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:20px;
+    box-sizing:border-box;
+  }
+  .game-wrap{
+    position: relative;
+    width:100%;
+    max-width:420px;
+    aspect-ratio: 3/4;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    border-radius: 12px;
+    overflow: hidden;
+    background: linear-gradient(#70c5ce,#bfeefb);
+  }
+  canvas{
+    width:100%;
+    height:100%;
+    display:block;
+    image-rendering: pixelated;
+    background: transparent;
+  }
+  .ui {
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+  }
+  #score {
+    position:absolute;
+    top:12px;
+    left:50%;
+    transform:translateX(-50%);
+    pointer-events:auto;
+    color:white;
+    text-shadow:0 3px 6px rgba(0,0,0,0.5);
+    font-weight:700;
+    font-size:28px;
+    letter-spacing:1px;
+  }
+  .top-left {
+    position:absolute;
+    top:12px;
+    left:12px;
+    pointer-events:auto;
+    display:flex;
+    gap:8px;
+  }
+  .top-right {
+    position:absolute;
+    top:12px;
+    right:12px;
+    pointer-events:auto;
+    display:flex;
+    gap:8px;
+  }
+  button.ctrl {
+    all:unset;
+    display:inline-block;
+    padding:8px 12px;
+    border-radius:10px;
+    font-weight:700;
+    font-size:14px;
+    background:var(--btn-bg);
+    color:#111;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+    cursor:pointer;
+  }
+  button.ctrl:hover{ background:var(--btn-bg-hover); }
+
+  .panel {
+    position:absolute;
+    left:50%;
+    top:45%;
+    transform:translate(-50%,-50%);
+    background: var(--ui-bg);
+    color:white;
+    padding:18px 20px;
+    border-radius:10px;
+    text-align:center;
+    pointer-events:auto;
+    display:none;
+    min-width:200px;
+  }
+  .panel h2{ margin:6px 0 12px; font-size:22px; }
+  .panel .sub { opacity:0.9; font-size:13px; margin-bottom:12px; }
+  .panel button { margin-top:6px; }
+
+  .pausedTag{
+    position:absolute;
+    left:12px;
+    bottom:12px;
+    pointer-events:auto;
+    background:var(--ui-bg);
+    color:#fff;
+    padding:6px 10px;
+    border-radius:8px;
+    font-size:13px;
+  }
+</style>
+</head>
+<body>
+
+<!-- 🔊 ADD GAME OVER SONG HERE -->
+<audio id="gameOverSound" src="gameover.mp3" preload="auto"></audio>
+
+<div class="wrap">
+  <div class="game-wrap" id="gameWrap">
+    <canvas id="gameCanvas" width="480" height="640"></canvas>
+
+    <div class="ui">
+      <div id="score">0</div>
+
+      <div class="top-left">
+        <button id="pauseBtn" class="ctrl">Pause</button>
+        <button id="muteBtn" class="ctrl">Mute</button>
+      </div>
+
+      <div class="top-right">
+        <div style="background:var(--ui-bg); color:#fff; padding:8px 10px; border-radius:10px; font-size:13px;">
+          High: <span id="highScore">0</span>
+        </div>
+      </div>
+
+      <div class="panel" id="gameOverPanel">
+        <h2 id="goTitle">Game Over</h2>
+        <div class="sub" id="goSub">Score: <strong id="finalScore">0</strong></div>
+        <button id="restartBtn" class="ctrl">Restart</button>
+      </div>
+
+      <div class="pausedTag" id="pausedTag" style="display:none;">Paused</div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+/* (FIXED SCRIPT) */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = document.getElementById('score');
+const highEl = document.getElementById('highScore');
+const panel = document.getElementById('gameOverPanel');
+const finalScoreEl = document.getElementById('finalScore');
+const restartBtn = document.getElementById('restartBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const muteBtn = document.getElementById('muteBtn');
+const pausedTag = document.getElementById('pausedTag');
+
+let audioCtx = null;
+let muted = false;
+let paused = false;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch(e) { audioCtx = null; }
+  }
+}
+
+function playBeep(freq=440, time=0.08, type='sine', vol=0.2) {
+  if (muted) return;
+  ensureAudio();
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.value = vol;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start();
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + time);
+  o.stop(audioCtx.currentTime + time + 0.02);
+}
+
+function playHitNoise() {
+  if (muted) return;
+  ensureAudio();
+  if (!audioCtx) return;
+  const bufferSize = audioCtx.sampleRate * 0.2;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i=0;i<bufferSize;i++){
+    data[i] = (Math.random()*2 -1) * (1 - i/bufferSize);
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const g = audioCtx.createGain();
+  g.gain.value = 0.5;
+  src.connect(g); g.connect(audioCtx.destination);
+  src.start();
+}
+
+let state = {
+  bird: { x: 100, y: 250, w: 34, h: 24, vy: 0, rot: 0 },
+  gravity: 0.45,
+  jump: -8.5,
+  pipes: [],
+  pipeGap: 150,
+  pipeW: 64,
+  spawnTimer: 0,
+  spawnInterval: 1500,
+  lastTime: null,
+  score: 0,
+  best: 0,
+  running: true,
+  over: false,
+  speed: 2.2,
+  bgx: 0
+};
+
+state.best = parseInt(localStorage.getItem('flappy_high') || '0',10);
+highEl.textContent = state.best;
+
+const birdSVG = `
+<svg xmlns='http://www.w3.org/2000/svg' width='64' height='48' viewBox='0 0 64 48'>
+  <g>
+    <ellipse cx='26' cy='24' rx='14' ry='10' fill='#ffd54f' stroke='#b8860b' stroke-width='2'/>
+    <circle cx='32' cy='20' r='3' fill='#111'/>
+    <path d='M12 22 q -6 -6 -4 -10 q 10 0 14 4 z' fill='#ffb74d'/>
+    <path d='M34 18 q 8 0 12 6 q -6-2 -12 0 z' fill='#ff8a65' opacity='0.9'/>
+    <polygon points='40,26 52,28 46,24' fill='#ffab40'/>
+  </g>
+</svg>`;
+const birdImg = new Image();
+birdImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(birdSVG);
+
+function resetState(){
+  state.bird.x = 100;
+  state.bird.y = H/2 - 20;
+  state.bird.vy = 0;
+  state.pipes = [];
+  state.spawnTimer = 0;
+  state.score = 0;
+  state.speed = 2.2;
+  state.over = false;
+  panel.style.display = 'none';
+  scoreEl.textContent = '0';
+}
+
+function spawnPipe() {
+  const minTop = 50;
+  const maxTop = H - 150 - state.pipeGap;
+  const top = Math.floor(Math.random() * (maxTop - minTop + 1)) + minTop;
+  // each pipe gets a `passed` flag for scoring
+  state.pipes.push({ x: W + 20, top: top, bottom: top + state.pipeGap, passed: false });
+}
+
+function doJump() {
+  if (state.over) return;
+  ensureAudio();
+  state.bird.vy = state.jump;
+  playBeep(560, 0.08, 'sine', 0.12);
+}
+
+window.addEventListener('keydown', (e)=>{
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (state.over) restartGame(); else doJump();
+  }
+});
+
+document.getElementById('gameWrap').addEventListener('mousedown', ()=>{
+  if (state.over) restartGame(); else doJump();
+});
+
+document.getElementById('gameWrap').addEventListener('touchstart', (e)=>{
+  e.preventDefault();
+  if (state.over) restartGame(); else doJump();
+},{passive:false});
+
+pauseBtn.addEventListener('click', ()=>{ togglePause(); });
+muteBtn.addEventListener('click', ()=>{ 
+  muted = !muted;
+  muteBtn.textContent = muted ? "Unmute" : "Mute";
+});
+restartBtn.addEventListener('click', ()=> restartGame());
+
+function togglePause(){
+  if (state.over) return;
+  paused = !paused;
+  pausedTag.style.display = paused ? 'block' : 'none';
+  pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+  if (!paused) {
+    state.lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+}
+
+function intersectsRect(ax,ay,aw,ah, bx,by,bw,bh){
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+/* ------------------------------
+   🎵 GAME OVER MUSIC HERE
+------------------------------ */
+function gameOver(){
+  if (state.over) return;
+  state.over = true;
+
+  // 🔊 Play Game Over Song
+  const goSound = document.getElementById("gameOverSound");
+  try {
+    goSound.currentTime = 0;
+    goSound.play();
+  } catch(e){ /* autoplay or permission - ignore */ }
+
+  playHitNoise();
+  panel.style.display = 'block';
+  finalScoreEl.textContent = state.score;
+
+  if (state.score > state.best) {
+    state.best = state.score;
+    localStorage.setItem('flappy_high', state.best);
+    highEl.textContent = state.best;
+  }
+}
+
+/* ------------------------------
+   🔁 Restart — stop song
+------------------------------ */
+function restartGame(){
+  resetState();
+
+  // 🔇 Stop Game Over Music
+  const goSound = document.getElementById("gameOverSound");
+  try {
+    goSound.pause();
+    goSound.currentTime = 0;
+  } catch(e){}
+
+  paused = false;
+  pausedTag.style.display = 'none';
+  pauseBtn.textContent = 'Pause';
+  state.spawnTimer = 0;
+  state.lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+/* Rendering + Game Loop */
+
+function drawBackground(dt){
+  state.bgx -= state.speed * 0.3;
+  if (state.bgx < -W) state.bgx += W;
+  ctx.fillStyle = '#8cd790';
+  ctx.fillRect(state.bgx, H - 80, W, 80);
+  ctx.fillRect(state.bgx + W, H - 80, W, 80);
+}
+
+function drawPipes(){
+  ctx.fillStyle = '#2e7d32';
+  for (let p of state.pipes){
+    ctx.fillRect(p.x, 0, state.pipeW, p.top);
+    ctx.fillRect(p.x, p.bottom, state.pipeW, H - p.bottom);
+  }
+}
+
+function drawBird(){
+  ctx.drawImage(birdImg, state.bird.x - state.bird.w/2, state.bird.y - state.bird.h/2, state.bird.w, state.bird.h);
+}
+
+function loop(ts){
+  if (paused) return;
+  if (!state.lastTime) state.lastTime = ts;
+  const dt = ts - state.lastTime;
+  state.lastTime = ts;
+
+  ctx.clearRect(0,0,W,H);
+  drawBackground(dt);
+
+  if (!state.over){
+    state.spawnTimer += dt;
+    if (state.spawnTimer > state.spawnInterval){
+      spawnPipe();
+      state.spawnTimer = 0;
+    }
+    for (let p of state.pipes){ p.x -= state.speed; }
+    state.pipes = state.pipes.filter(p => p.x + state.pipeW > -20);
+  }
+
+  if (!state.over){
+    state.bird.vy += state.gravity;
+    state.bird.y += state.bird.vy;
+  }
+
+  // collision detection & scoring
+  // bird bounding box
+  const bx = state.bird.x - state.bird.w/2;
+  const by = state.bird.y - state.bird.h/2;
+  const bw = state.bird.w;
+  const bh = state.bird.h;
+
+  for (let p of state.pipes){
+    // top pipe rect
+    if (intersectsRect(bx,by,bw,bh, p.x, 0, state.pipeW, p.top) ||
+        intersectsRect(bx,by,bw,bh, p.x, p.bottom, state.pipeW, H - p.bottom)) {
+      // collision -> game over
+      gameOver();
+      break;
+    }
+
+    // scoring: when the pipe has fully passed the bird's x
+    if (!p.passed && (p.x + state.pipeW) < (state.bird.x - state.bird.w/2)) {
+      p.passed = true;
+      state.score += 1;
+      scoreEl.textContent = state.score;
+      // small score sound
+      playBeep(880, 0.06, 'square', 0.10);
+    }
+  }
+
+  drawPipes();
+  drawBird();
+
+  // ground collision
+  if (state.bird.y + 12 >= H - 80) gameOver();
+
+  if (!state.over) requestAnimationFrame(loop);
+}
+
+resetState();
+state.lastTime = performance.now();
+requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>
